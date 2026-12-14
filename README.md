@@ -4,6 +4,8 @@
 
 ## English
 
+**Tab support** — You can keep multiple Excalidraw tabs open. Edit and save workspace drawings in one tab at a time. Independent autosave across tabs is not supported. Saving pauses if another tab is active in the same window or the drawing cannot be verified. Return to the original tab. If verification still fails, export your edits separately before refreshing and reopening the file.
+
 Better Excalidraw Workspace is an open-source Chrome Manifest V3 extension that turns a local folder into a practical project workspace for the official Excalidraw website.
 
 ### Highlights
@@ -25,6 +27,8 @@ pnpm build
 Load the generated `dist/` directory from `chrome://extensions/` with Developer mode enabled.
 
 ## 简体中文
+
+**多标签页使用说明**　可以同时打开多个 Excalidraw 标签页。请一次只在一个标签页中编辑和保存工作区画布，暂不支持多标签页独立自动保存。切换到同一窗口的其他标签页或无法确认画布来源时，插件会暂停写入。请返回原标签页。若仍无法保存，请先单独导出修改，再刷新页面并重新打开文件。
 
 一个开源的 Chrome Manifest V3 扩展，把本地目录作为 Excalidraw 工作区使用。
 

@@ -14,6 +14,10 @@ Better Excalidraw Workspace
 
 Better Excalidraw Workspace 为官方 Excalidraw 网页增加本地项目与多画布管理能力，让零散的绘图文件变成一个可持续维护的工作区。
 
+**多标签页使用说明**　可以同时打开多个 Excalidraw 标签页。请一次只在一个标签页中编辑和保存工作区画布，暂不支持多标签页独立自动保存。切换到同一窗口的其他标签页或无法确认画布来源时，插件会暂停写入。请返回原标签页。若仍无法保存，请先单独导出修改，再刷新页面并重新打开文件。
+
+**0.7.1 更新记录**　感谢用户 qiao 的反馈！已修复多个本地 Excalidraw 文件可能被同一份画布内容覆盖的问题。覆盖前会将原文件备份到工作区的 .better-excalidraw-backups 文件夹。
+
 主要功能：
 
 - 选择电脑上的本地目录作为工作区，递归读取其中的 `.excalidraw` 文件。
@@ -53,6 +57,10 @@ Turn Excalidraw into a local multi-canvas workspace with folder management, auto
 ### Detailed description
 
 Better Excalidraw Workspace adds local project and multi-canvas management to the official Excalidraw website, turning separate drawing files into an organized, maintainable workspace.
+
+**Tab support** — You can keep multiple Excalidraw tabs open. Edit and save workspace drawings in one tab at a time. Independent autosave across tabs is not supported. Saving pauses if another tab is active in the same window or the drawing cannot be verified. Return to the original tab. If verification still fails, export your edits separately before refreshing and reopening the file.
+
+**What's new in 0.7.1** — Thanks to qiao for reporting this issue! Fixed a bug that could overwrite multiple local files with the same drawing. Previous versions are saved locally in .better-excalidraw-backups before overwriting.
 
 Key features:
 
