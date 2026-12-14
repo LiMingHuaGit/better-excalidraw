@@ -1,11 +1,13 @@
 export type LoadCanvasMessage = {
   type: "BETTER_EXCALIDRAW_LOAD_CANVAS";
+  token: string;
   fileName: string;
   content: string;
 };
 
 export type CaptureCanvasMessage = {
   type: "BETTER_EXCALIDRAW_CAPTURE_CANVAS";
+  token: string;
 };
 
 export type SaveStatusMessage = {
@@ -30,5 +32,5 @@ export type WorkspaceMessage =
   | PingMessage;
 
 export type MessageResponse =
-  | { ok: true; content?: string }
+  | { ok: true; token?: string; content?: string }
   | { ok: false; error: string };

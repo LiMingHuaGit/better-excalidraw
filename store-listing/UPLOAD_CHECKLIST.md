@@ -1,6 +1,6 @@
 # Chrome Web Store Upload Checklist / 上传清单
 
-- [ ] Upload `release/better-excalidraw-workspace-0.7.0.zip`.
+- [ ] Upload `release/better-excalidraw-workspace-0.7.1.zip`.
 - [ ] Confirm the package contains `manifest.json` at the ZIP root.
 - [ ] Upload `public/icons/icon128.png` as the 128×128 store icon.
 - [ ] Upload 1–5 screenshots from `store-listing/screenshots/` in their numbered order.

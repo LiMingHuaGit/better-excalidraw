@@ -1,3 +1,4 @@
+import { markScene, verifiedElements } from "./safety";
 import type { MessageResponse, WorkspaceMessage } from "./messages";
 import {
   createExtendedShapeElements,
@@ -52,7 +53,7 @@ function parseJson<T>(value: string | null, fallback: T): T {
 }
 
 function isExcalidrawDocument(value: unknown): value is {
-  elements: unknown[];
+  elements: Parameters<typeof markScene>[0];
   appState?: Record<string, unknown>;
   files?: Record<string, unknown>;
 } {
@@ -60,7 +61,11 @@ function isExcalidrawDocument(value: unknown): value is {
   return Array.isArray((value as { elements?: unknown }).elements);
 }
 
-async function loadCanvas(fileName: string, content: string): Promise<string> {
+let currentToken = "";
+let originalIds = new Set<string>();
+
+async function loadCanvas(fileName: string, content: string, token: string): Promise<string> {
+  currentToken = "";
   const parsed = JSON.parse(content) as unknown;
   if (!isExcalidrawDocument(parsed)) {
     throw new Error(t("invalidExcalidrawFile"));
@@ -71,7 +76,10 @@ async function loadCanvas(fileName: string, content: string): Promise<string> {
     throw new Error(t("excalidrawCanvasNotFoundRefresh"));
   }
 
-  const file = new File([content], fileName, {
+  const marked = markScene(parsed.elements, token);
+  originalIds = new Set(marked.filter(e => !("isDeleted" in e && e.isDeleted)).map(e => e.id));
+  currentToken = token;
+  const file = new File([JSON.stringify({ ...parsed, elements: marked })], fileName, {
     type: "application/json",
     lastModified: Date.now(),
   });
@@ -88,8 +96,14 @@ async function loadCanvas(fileName: string, content: string): Promise<string> {
     );
   }
 
-  await new Promise((resolve) => window.setTimeout(resolve, 350));
-  return captureCanvas();
+  const deadline = Date.now() + 10000;
+  while (currentToken === token && Date.now() < deadline) {
+    await new Promise(resolve => window.setTimeout(resolve, 150));
+    const loaded = verifiedElements(localStorage.getItem("excalidraw"), token, originalIds);
+    if (loaded && loaded.length === parsed.elements.filter(e => !e.isDeleted).length &&
+        loaded.every(e => originalIds.has(e.id))) return captureCanvas(token);
+  }
+  throw new Error(t("unsafeScene"));
 }
 
 function openFilesDatabase(): Promise<IDBDatabase | null> {
@@ -214,13 +228,18 @@ function setSaveStatus(visible: boolean, text = t("savingCurrent")): void {
   document.body.append(overlay);
 }
 
-async function captureCanvas(): Promise<string> {
-  const elements = parseJson<unknown[]>(localStorage.getItem("excalidraw"), []);
+async function captureCanvas(token: string): Promise<string> {
+  const raw = localStorage.getItem("excalidraw");
+  const elements = verifiedElements(raw, token, originalIds);
+  if (token !== currentToken || !elements) throw new Error(t("unsafeScene"));
   const appState = parseJson<Record<string, unknown>>(
     localStorage.getItem("excalidraw-state"),
     {},
   );
-  const files = await readBinaryFiles(getReferencedFileIds(elements));
+  const ids = getReferencedFileIds(elements);
+  const files = await readBinaryFiles(ids);
+  if (token !== currentToken || raw !== localStorage.getItem("excalidraw") ||
+      [...ids].some(id => !files[id])) throw new Error(t("unsafeScene"));
 
   return JSON.stringify(
     {
@@ -605,8 +624,8 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (message.type === "BETTER_EXCALIDRAW_LOAD_CANVAS") {
-      void loadCanvas(message.fileName, message.content)
-        .then((loadedContent) => sendResponse({ ok: true, content: loadedContent }))
+      void loadCanvas(message.fileName, message.content, message.token)
+        .then((loadedContent) => sendResponse({ ok: true, token: message.token, content: loadedContent }))
         .catch((error: unknown) =>
           sendResponse({ ok: false, error: errorMessage(error) }),
         );
@@ -614,8 +633,8 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (message.type === "BETTER_EXCALIDRAW_CAPTURE_CANVAS") {
-      void captureCanvas()
-        .then((content) => sendResponse({ ok: true, content }))
+      void captureCanvas(message.token)
+        .then((content) => sendResponse({ ok: true, token: message.token, content }))
         .catch((error: unknown) =>
           sendResponse({ ok: false, error: errorMessage(error) }),
         );

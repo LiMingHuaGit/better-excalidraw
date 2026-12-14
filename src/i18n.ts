@@ -4,6 +4,8 @@ type MessageParams = Record<string, string | number>;
 
 const messages = {
   en: {
+    unsafeScene: "Cannot verify this canvas. Export your edits separately, refresh Excalidraw and reopen the file.",
+    conflict: "File changed or backup failed. Export your edits separately.",
     initialStatus: "Choose a folder containing .excalidraw files",
     localCanvasWorkspace: "Local canvas workspace",
     workspaceNotSelected: "No workspace selected",
@@ -102,6 +104,8 @@ const messages = {
     drawShapeHint: "Drag to draw {shape} · Esc to cancel",
   },
   zh: {
+    unsafeScene: "无法确认画布，已停止保存。请先单独导出修改，再刷新 Excalidraw 并重新打开文件。",
+    conflict: "文件已变更或备份失败，已停止保存。请单独导出修改。",
     initialStatus: "请选择一个包含 .excalidraw 文件的目录",
     localCanvasWorkspace: "本地画布工作区",
     workspaceNotSelected: "未选择工作区",

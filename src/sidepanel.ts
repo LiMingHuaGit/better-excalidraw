@@ -1,3 +1,4 @@
+import { safeReplace } from "./safety";
 import "./styles.css";
 
 import { applyDocumentLocale, canvasCount, locale, t } from "./i18n";
@@ -48,6 +49,8 @@ const state: AppState = {
 let autosaveTimer: number | null = null;
 let lastSavedContent: string | null = null;
 let saveInProgress = false;
+let transitioning = false;
+let session: { token: string; tabId: number; baseline: string; handle: FileSystemFileHandle } | null = null;
 
 function requireAppRoot(): HTMLDivElement {
   const root = document.querySelector<HTMLDivElement>("#app");
@@ -424,6 +427,7 @@ async function createNewCanvas(): Promise<void> {
     setStatus(t("creatingCanvas", { name: fileName }), true);
 
     const handle = await state.directory.getFileHandle(fileName, { create: true });
+    if ((await handle.getFile()).size) throw new Error(t("duplicateCanvasName"));
     const writable = await handle.createWritable();
     try {
       await writable.write(
@@ -449,7 +453,7 @@ async function createNewCanvas(): Promise<void> {
     state.activePath = null;
     lastSavedContent = null;
     await refreshWorkspace();
-    await openCanvas(fileName);
+    await switchCanvas(fileName);
   } catch (error) {
     const message = t("createFailed", { error: errorText(error) });
     if (state.createDialogOpen) showCreateCanvasError(message);
@@ -469,11 +473,25 @@ async function getExcalidrawTab(): Promise<chrome.tabs.Tab> {
 async function sendToExcalidraw(
   message: WorkspaceMessage,
 ): Promise<MessageResponse> {
+  if (session && message.type === "BETTER_EXCALIDRAW_SET_SAVE_STATUS" && !message.visible) {
+    return chrome.tabs.sendMessage(session.tabId, message, { frameId: 0 });
+  }
   const tab = await getExcalidrawTab();
-  return chrome.tabs.sendMessage(tab.id!, message) as Promise<MessageResponse>;
+  if (!session || session.tabId !== tab.id) throw new Error(t("unsafeScene"));
+  return chrome.tabs.sendMessage(session.tabId, message, { frameId: 0 }) as Promise<MessageResponse>;
 }
 
 async function openCanvas(relativePath: string): Promise<void> {
+  if (transitioning || saveInProgress) return;
+  transitioning = true;
+  try {
+    await switchCanvas(relativePath);
+  } finally {
+    transitioning = false;
+  }
+}
+
+async function switchCanvas(relativePath: string): Promise<void> {
   const canvas = state.canvases.find((item) => item.relativePath === relativePath);
   if (!canvas) return;
   if (canvas.relativePath === state.activePath) return;
@@ -488,22 +506,31 @@ async function openCanvas(relativePath: string): Promise<void> {
     if (!saved) return;
   }
 
+  state.activePath = null;
+  session = null;
+  lastSavedContent = null;
   setStatus(t("loadingCanvas", { name: canvas.name }), true);
 
   try {
     const file = await canvas.handle.getFile();
     const content = await file.text();
+    const tab = await getExcalidrawTab();
+    const token = crypto.randomUUID();
+    session = { token, tabId: tab.id!, baseline: content, handle: canvas.handle };
     const response = await sendToExcalidraw({
       type: "BETTER_EXCALIDRAW_LOAD_CANVAS",
+      token,
       fileName: canvas.name,
       content,
     });
     if (!response.ok) throw new Error(response.error);
 
+    if (response.token !== token || !response.content) throw new Error(t("unsafeScene"));
     state.activePath = canvas.relativePath;
     lastSavedContent = response.content ?? content;
     setStatus(t("openedCanvas", { name: canvas.name }));
   } catch (error) {
+    session = null;
     setStatus(t("loadFailed", { error: errorText(error) }));
   }
 }
@@ -538,20 +565,34 @@ async function saveActiveCanvas(options: SaveOptions = {}): Promise<boolean> {
       throw new Error(t("noWritePermission"));
     }
 
+    const active = session;
+    if (!active || !(await active.handle.isSameEntry(canvas.handle))) throw new Error(t("unsafeScene"));
+    // Allow the editor to flush pending local changes before manual saves and switches.
+    if (options.displayLoading) await new Promise(resolve => window.setTimeout(resolve, 750));
     const response = await sendToExcalidraw({
       type: "BETTER_EXCALIDRAW_CAPTURE_CANVAS",
+      token: active.token,
     });
     if (!response.ok) throw new Error(response.error);
     if (!response.content) throw new Error(t("missingCanvasContent"));
 
+    if (active !== session || response.token !== active.token ||
+        (!JSON.parse(response.content).elements.length && JSON.parse(active.baseline).elements.length)) {
+      throw new Error(t("unsafeScene"));
+    }
     if (response.content === lastSavedContent) {
       if (!options.quiet) setStatus(t("noUnsavedChanges", { name: canvas.name }));
       return true;
     }
 
-    const writable = await canvas.handle.createWritable();
-    await writable.write(response.content);
-    await writable.close();
+    const directory = state.directory;
+    const next = response.content;
+    await navigator.locks.request("workspace-write", async () => {
+      if (session !== active || state.directory !== directory || state.activePath !== canvas.relativePath)
+        throw new Error(t("unsafeScene"));
+      await safeReplace(directory, active.handle, active.baseline, next, t("conflict"));
+      active.baseline = next;
+    });
     lastSavedContent = response.content;
 
     if (options.refresh !== false) {
@@ -587,7 +628,7 @@ function scheduleAutosave(): void {
 
   if (state.autosaveSeconds === 0) return;
   autosaveTimer = window.setInterval(() => {
-    if (!state.activePath || state.busy) return;
+    if (!state.activePath || state.busy || transitioning) return;
     void saveActiveCanvas({ quiet: true, refresh: false });
   }, state.autosaveSeconds * 1000);
 }
@@ -634,6 +675,7 @@ async function reconnectWorkspace(): Promise<void> {
 }
 
 app.addEventListener("click", (event) => {
+  if (state.busy || saveInProgress || transitioning) return;
   const target = event.target as HTMLElement;
   if (target.dataset.role === "dialog-backdrop") {
     closeCreateCanvasDialog();
@@ -690,7 +732,9 @@ app.addEventListener("submit", (event) => {
   const form = event.target as HTMLFormElement;
   if (form.dataset.role !== "new-canvas-form") return;
   event.preventDefault();
-  void createNewCanvas();
+  if (state.busy || saveInProgress || transitioning) return;
+  transitioning = true;
+  void createNewCanvas().finally(() => { transitioning = false; });
 });
 
 app.addEventListener("change", (event) => {
